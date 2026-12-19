@@ -25,6 +25,14 @@ pub fn get_secret(project: &str, env: &str, key: &str) -> Result<String> {
         .with_context(|| format!("Failed to retrieve secret '{key}' from OS Keychain"))
 }
 
+pub fn delete_secret(project: &str, env: &str, key: &str) -> Result<()> {
+    let entry = entry_for(project, env, key)?;
+    entry
+        .delete_credential()
+        .with_context(|| format!("Failed to delete secret '{key}' from OS Keychain"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

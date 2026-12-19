@@ -5,6 +5,8 @@ mod secrets;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+use commands::export::ExportFormat;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "ctx",
@@ -29,6 +31,8 @@ enum Commands {
         /// Target environment name (e.g. dev, staging, prod)
         env: String,
     },
+    /// List all configured environments and mark the active one
+    List,
     /// Set a configuration value or secret for the active environment
     Set {
         key: String,
@@ -44,13 +48,32 @@ enum Commands {
         #[arg(long)]
         secret: bool,
     },
+    /// Remove a configuration value or secret from the active environment
+    Unset {
+        key: String,
+        /// Delete the secret from the OS Keychain and remove it from secret_keys
+        #[arg(long)]
+        secret: bool,
+    },
     /// Show the current project, active environment, settings, and secret keys
     Status,
+    /// Run a command with active settings and OS Keychain secrets injected into its environment
+    Run {
+        /// Command and arguments to execute (precede with `--`)
+        #[arg(trailing_var_arg = true, required = true)]
+        command: Vec<String>,
+    },
     /// Export the active project context
     Export {
-        /// Output as JSON
+        /// Output as JSON (shorthand for `--format json`)
         #[arg(long)]
         json: bool,
+        /// Output format (`json` or `env`)
+        #[arg(long, value_enum)]
+        format: Option<ExportFormat>,
+        /// Include OS Keychain secret values (only valid with `--format env`)
+        #[arg(long)]
+        include_secrets: bool,
     },
 }
 
@@ -60,9 +83,16 @@ fn main() -> Result<()> {
     match cli.command {
         Commands::Init { name } => commands::init::run(name),
         Commands::Use { env } => commands::env_use::run(env),
+        Commands::List => commands::list::run(),
         Commands::Set { key, value, secret } => commands::config_cmd::run_set(key, value, secret),
         Commands::Get { key, secret } => commands::config_cmd::run_get(key, secret),
+        Commands::Unset { key, secret } => commands::config_cmd::run_unset(key, secret),
         Commands::Status => commands::status::run(),
-        Commands::Export { json } => commands::export::run(json),
+        Commands::Run { command } => commands::run_cmd::run(command),
+        Commands::Export {
+            json,
+            format,
+            include_secrets,
+        } => commands::export::run(json, format, include_secrets),
     }
 }
