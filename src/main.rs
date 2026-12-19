@@ -1,5 +1,6 @@
 mod commands;
 mod config;
+mod registry;
 mod secrets;
 
 use anyhow::Result;
@@ -33,6 +34,12 @@ enum Commands {
     },
     /// List all configured environments and mark the active one
     List,
+    /// List globally registered ctx projects
+    Projects {
+        /// Remove entries whose directory or ctx.toml no longer exists
+        #[arg(long)]
+        prune: bool,
+    },
     /// Set a configuration value or secret for the active environment
     Set {
         key: String,
@@ -57,6 +64,8 @@ enum Commands {
     },
     /// Show the current project, active environment, settings, and secret keys
     Status,
+    /// Validate required_keys and required_secrets for the active environment
+    Check,
     /// Run a command with active settings and OS Keychain secrets injected into its environment
     Run {
         /// Command and arguments to execute (precede with `--`)
@@ -84,10 +93,12 @@ fn main() -> Result<()> {
         Commands::Init { name } => commands::init::run(name),
         Commands::Use { env } => commands::env_use::run(env),
         Commands::List => commands::list::run(),
+        Commands::Projects { prune } => commands::projects::run(prune),
         Commands::Set { key, value, secret } => commands::config_cmd::run_set(key, value, secret),
         Commands::Get { key, secret } => commands::config_cmd::run_get(key, secret),
         Commands::Unset { key, secret } => commands::config_cmd::run_unset(key, secret),
         Commands::Status => commands::status::run(),
+        Commands::Check => commands::check::run(),
         Commands::Run { command } => commands::run_cmd::run(command),
         Commands::Export {
             json,

@@ -11,6 +11,10 @@ pub const DEFAULT_ENV: &str = "dev";
 pub struct Config {
     pub project: String,
     pub active_env: String,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub required_keys: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub required_secrets: BTreeSet<String>,
     #[serde(default)]
     pub envs: BTreeMap<String, EnvConfig>,
 }
@@ -30,6 +34,8 @@ impl Config {
         Self {
             project,
             active_env: DEFAULT_ENV.to_string(),
+            required_keys: BTreeSet::new(),
+            required_secrets: BTreeSet::new(),
             envs,
         }
     }
@@ -56,6 +62,13 @@ impl Config {
 
 pub fn config_path(dir: &Path) -> PathBuf {
     dir.join(CONFIG_FILE_NAME)
+}
+
+pub fn find_config_path(start_dir: &Path) -> Option<PathBuf> {
+    start_dir
+        .ancestors()
+        .map(config_path)
+        .find(|candidate| candidate.is_file())
 }
 
 pub fn resolve_project_name(dir: &Path, explicit_name: Option<String>) -> Result<String> {
@@ -90,19 +103,21 @@ pub fn init_at(dir: &Path, explicit_name: Option<String>) -> Result<(Config, Pat
     Ok((config, path))
 }
 
-pub fn load_from_dir(dir: &Path) -> Result<(Config, PathBuf)> {
-    let path = config_path(dir);
-    if !path.exists() {
-        bail!(
-            "No {CONFIG_FILE_NAME} found in {}. Run `ctx init` first.",
-            dir.display()
-        );
-    }
-
-    let contents = fs::read_to_string(&path)
+pub fn load_from_path(path: &Path) -> Result<Config> {
+    let contents = fs::read_to_string(path)
         .with_context(|| format!("Failed to read {}", path.display()))?;
-    let config: Config = toml::from_str(&contents)
-        .with_context(|| format!("Failed to parse {}", path.display()))?;
+    toml::from_str(&contents).with_context(|| format!("Failed to parse {}", path.display()))
+}
+
+pub fn load_from_dir(start_dir: &Path) -> Result<(Config, PathBuf)> {
+    let path = find_config_path(start_dir).with_context(|| {
+        format!(
+            "No {CONFIG_FILE_NAME} found in {} or any parent directory. Run `ctx init` first.",
+            start_dir.display()
+        )
+    })?;
+
+    let config = load_from_path(&path)?;
     Ok((config, path))
 }
 
@@ -192,11 +207,28 @@ mod tests {
         cfg.active_env_config_mut()
             .secret_keys
             .insert("API_KEY".to_string());
+        cfg.required_keys.insert("PORT".to_string());
+        cfg.required_secrets.insert("API_KEY".to_string());
 
         save_to_path(&path, &cfg).unwrap();
         let (loaded, _) = load_from_dir(&dir).unwrap();
         assert_eq!(cfg, loaded);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_from_dir_walks_up_parent_directories() {
+        let root = make_temp_dir("discovery");
+        let nested = root.join("apps").join("web").join("src");
+        fs::create_dir_all(&nested).unwrap();
+
+        let (expected_cfg, expected_path) = init_at(&root, Some("monorepo".to_string())).unwrap();
+        let (loaded_cfg, found_path) = load_from_dir(&nested).unwrap();
+
+        assert_eq!(found_path, expected_path);
+        assert_eq!(loaded_cfg, expected_cfg);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
